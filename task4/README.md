@@ -382,6 +382,115 @@ g++ -std=c++17 -O2 -Iinclude src/astar_planner.cpp tools/sweep.cpp -o /tmp/sweep
 - 全部表格数字来自 `--no-publish` 的离线路径，不依赖 Gazebo、不依赖 RViz，只需要一张 `rmul_map.pgm` + `rmul_map.yaml`。
 - `docs/astar_case_a.png` / `docs/astar_case_b.png` 由同一份路径点数据叠加到栅格上绘制：蓝线 Dijkstra、紫线 octile、红线曼哈顿；欧氏与 Dijkstra 等长时不再单独画，避免互相遮挡。
 
+## Nav2 指点导航与避障（第 6 周第 3 项）
+
+### 运行方法
+
+```bash
+# 1) 清场：残留进程会占住端口，最后一行必须输出 0
+pkill -9 -f gzserver; pkill -9 -f gzclient; pkill -9 -f "ros2 launch"
+pkill -9 -f pointlio; pkill -9 -f nav2; pkill -9 -f rviz2
+pkill -9 -f static_transform_publisher; sleep 3
+pgrep -af "gzserver|gzclient" | wc -l
+
+# 2) 启动：lio 默认值是 fast_lio，必须显式传 pointlio
+source ~/ws_pb_rm/install/setup.bash
+ros2 launch rm_nav_bringup bringup_sim.launch.py \
+  world:=RMUL mode:=nav localization:=amcl use_sim_time:=true lio:=pointlio
+# 等约 90 s，让 Gazebo / Point-LIO / AMCL / Nav2 全部转 active
+
+# 3) 调参（另开终端）
+ros2 param set /global_costmap/global_costmap inflation_layer.inflation_radius 0.30
+ros2 param set /local_costmap/local_costmap  inflation_layer.inflation_radius 0.30
+ros2 param set /velocity_smoother max_velocity "[0.8, 0.8, 1.5]"
+ros2 param set /velocity_smoother min_velocity "[-0.8, -0.8, -1.5]"
+
+# 4) 注入初始位姿 A，再跑往返
+python3 ~/pose.py 0.633 0.0 0.0
+python3 tools/nav_roundtrip.py
+```
+
+参数名是**两级嵌套** `inflation_layer.inflation_radius`，写成单级 `inflation_radius` 会静默打空、不报错。
+
+`nav_roundtrip.py` 先走 8 秒倒计时供录屏就位，再依次发 A、B 两个 `navigate_to_pose` 目标，逐趟打印 `status` 与耗时。**脚本内不设任何参数**：`velocity_smoother` 的参数服务实测响应要 75 s，放进脚本会让倒计时前的等待看起来像死机。
+
+### 调参记录
+
+| 参数 | 原值 | 改后 | 依据 |
+| --- | --- | --- | --- |
+| 全局 `inflation_layer.inflation_radius` | 0.60 m | **0.30 m** | 0.60 m 下起点自身 cost = 6（非自由格）；降到 0.30 m 后起点 cost = 0 |
+| 局部 `inflation_layer.inflation_radius` | 0.70 m | **0.30 m** | 局部窗口只有 5 m × 5 m，膨胀过大会把整条走廊吃掉 |
+| `velocity_smoother.max_velocity` | [2.0, 2.0, 3.0] | **[0.8, 0.8, 1.5]** | 真正的速度上限在这里 |
+| `velocity_smoother.min_velocity` | — | [-0.8, -0.8, -1.5] | 与上限对称，限制倒车与转向速度 |
+| `controller.max_vel_x` | 3.0 | 未改 | 输出被 smoother 钳位，改它不生效 |
+
+`cost_scaling_factor` 保持全局 5.0 / 局部 8.0 未动。膨胀半径减半后，全局 costmap 的可通行格从被大片膨胀区覆盖变为 **25375 格连通**，规划器不再报 `failed to create plan`。
+
+### 起点与终点的选取
+
+最初凭直觉在 RViz 上点选，两次都失败。改成**从真实 costmap 上算**才定位到问题：
+
+| 点 | 坐标 | 栅格 | 问题 |
+| --- | --- | --- | --- |
+| 旧起点 | (1.120, 0.000) | (110, 103) | 到最近障碍格仅 **0.150 m**，小于车体半宽，出生即在碰撞区 |
+| 旧终点 | (9.280, 6.000) | (275, 223) | cost = **100**，3×3 邻域全 99/100，本身就是障碍格 |
+| **新起点 A** | **(0.633, 0.000)** | (102, 103) | 距障碍 0.55 m，cost = 0 |
+| **新终点 B** | **(6.433, 0.659)** | (218, 116) | cost = 0，7×7 邻域全 0 |
+
+选点方法：读 `/global_costmap/costmap` 实际数据，以 A 为源做 8 邻域 BFS（可通行判据 `0 <= v <= 98`），在可达集里筛出 7×7 邻域全 0 的点，共 **1665 个候选**，再按"路径长 / 直线距离"挑绕行最明显的。
+
+B 点直线距离 5.84 m，规划路径 **8.37 m**，**绕行比 1.43** —— 必须绕过场地中部的竖柱才能到达，正好用来展示避障，而不是一条直路开过去。
+
+> **刻度坑**：Nav2 发布的 `OccupancyGrid` 是 **0–100 占用率刻度**（内部 254→100、253→99、255→−1），不是 costmap_2d 内部的 0–254。最初按 0–254 写 BFS 阈值（`thr=253`），把致命格 100 当成可通行，算出"终点可达"的错误结论。判据必须是 `0 <= v <= 98`。
+
+### 实测结果
+
+两趟指点导航均成功到达，RViz Navigation2 面板全程 `Navigation / Localization / Feedback = active`，到达后 Feedback 转 `reached`、`Distance remaining` 归零：
+
+| 录屏时刻 | Feedback | Distance remaining | Time taken | Recoveries |
+| --- | --- | --- | --- | --- |
+| 3 s | active | 6.95 m | 1 s | 0 |
+| 9 s | active | 7.85 m | 0 s | 0 |
+| 15 s | active | 1.81 m | 6 s | 0 |
+| 21 / 27 / 32 s | **reached** | **0.00 m** | 0 s | **0** |
+
+**全程 `Recoveries = 0`** 是这项验收最关键的一个数：没有触发任何 Spin / BackUp 脱困行为，说明车是**靠规划绕过去的**，不是撞上去再退回来重规划。单趟耗时约 10 s（多次实测 9.7–11.5 s）。
+
+### 避障录屏
+
+![Nav2 避障](docs/nav2_avoid.gif)
+
+30.0 s / 640 × 417 / 240 帧 / 8 fps / 3.22 MB。画面里同时可见：紫色致命层与青色膨胀层构成的 costmap、红色激光扫描、绕行竖柱的全局路径、以及 AMCL 绿色粒子云在行进中保持收敛。
+
+**录制方式说明**：本机是 VMware + GNOME **Wayland** 会话，虚拟机内部三条抓屏路径全部失效——`ffmpeg -f x11grab` 抓到的是 XWayland 根窗口，输出全黑（RGB 均值 `[0,0,0]`）；`org.gnome.Shell.Screencast` 返回 `true` 但产物时长只有 0.015 s；`org.gnome.Shell.Screenshot` 直接返回 `AccessDenied: Screenshot is not allowed`。最终在 **Windows 宿主侧录制 VMware 窗口**，再裁掉窗口边框与桌面 Dock、按 8 fps 重采样合成 GIF。GIF 内容是真实运行画面，未做任何加速或补帧。
+
+### 三个根因（本次调试的主要收获）
+
+导航长时间"节点全活着、车就是不动"，最后定位到三个互相独立的根因。
+
+**根因一：`dummy_joint` 让 `base_link` 有两个父节点。**
+
+`rm_nav_bringup/urdf/sentry_robot_sim.xacro` 里有一个 `dummy` link，通过 `dummy_joint` 挂到 `base_link`。这条边是**恒等变换、只发一次**（`/tf_static` 锁存），而 LIO 输出的 `lidar_odom → base_link` 是动态的。tf2 在建树时选了静态那条，于是整棵树认为**车永远不动**：
+
+- AMCL 的 `update_min_d` 永不满足 → 不发 `/amcl_pose`、不发 `map → odom`
+- costmap 报 `Timed out waiting for transform from base_link_fake to map`
+- 控制器每轮失败，连跑 16–21 次 recovery（Spin 把车转到 yaw ≈ −160°、BackUp 退 0.26 m）后 ABORTED
+
+修复过程中还踩了两个坑：一是先改错了文件（`rm_simulation/pb_rm_simulation/urdf/simulation_waking_robot.xacro`，launch 实际引用的是 `rm_nav_bringup` 那份）；二是只删 `dummy_joint` 会留下孤立的 `<link name="dummy"/>`，URDF 出现两个根，`kdl_parser` 失败、`robot_state_publisher` 直接退出。**joint 和 link 必须一起删。**
+
+删干净后 TF 变成单根：`livox_frame <- base_link <- lidar_odom <- odom <- map`，注入位姿后根节点为 `['map']`，`map → odom` 持续增长，AMCL 收敛到 x = 0.646（与注入值差 1.3 cm）。
+
+**根因二：初始位姿落在碰撞区。** 见上表，(1.12, 0) 距障碍 0.150 m。**AMCL 能收敛 ≠ 这个位姿适合导航**——粒子滤波只要求激光与地图匹配得上，不要求车体 footprint 无碰撞。
+
+**根因三：终点落在障碍格上。** `/tmp/launch.log` 原文：
+
+```
+GridBased: failed to create plan with tolerance 0.50
+Planning algorithm GridBased failed to generate a valid path to (9.28, 6.00)
+```
+
+规划器没错，是目标点本身不可达。改用真实 costmap 上的 BFS 选点后一次成功。
+
 ## 踩坑记录
 
 - `pointlio_mid360_sim.yaml` 里 `pcd_save_en` 默认是 `false`，不改就永远不落盘（`fastlio_mid360_sim.yaml` 那份默认是 `true`，容易混淆）
@@ -393,9 +502,15 @@ g++ -std=c++17 -O2 -Iinclude src/astar_planner.cpp tools/sweep.cpp -o /tmp/sweep
 - **地板混进激光扫描**：`pointcloud_to_laserscan` 的 `min_height: -1.0 / max_height: 0.1` 会把地面点整包进来，`base_link_fake → livox_frame` 测得雷达离地只有 0.175 m，扫描于是退化成车周半径约 0.35 m 的一圈"假墙"。改成 `min_height: -0.05 / max_height: 0.15`
 - **IMU 话题错配**：`mid360.xacro` 不含 IMU 传感器，`/livox/imu` 恒无数据，Point-LIO 在等它 → 永不初始化、`odom` 永不出现。`pointlio_mid360_sim.yaml` 的 `imu_topic` 改为 `/imu/data`
 - **重复 `complementary_filter` 节点会毁掉 IMU**：曾查出 `/imu/data` 有 9 个同名发布者，300 条里 265 条时间戳倒退（88%）。Point-LIO 每秒 `imu loop back, clear deque` 几十次，速度估计每帧重初始化，静止也漂、一动就飞到两万米。清场时必须把 `complementary_filter` / `imu_complementary` 一起 `pkill`
-- **TF 断成两棵树**：URDF 根是 `dummy`，LIO 又从另一侧给 `base_link` 挂父节点，`base_link` 出现两个父节点、根分裂。补两节静态变换 `odom → lidar_odom`、`odom → dummy` 即可，不要挂 `base_link_fake → livox_frame`（那会再造一个双父节点）
+- **TF 断成两棵树**：URDF 根是 `dummy`，LIO 又从另一侧给 `base_link` 挂父节点，`base_link` 出现两个父节点、根分裂。曾用补静态变换 `odom → lidar_odom`、`odom → dummy` 的办法绕过，但那是治标——`dummy → base_link` 是恒等静态边，会盖掉 LIO 的动态输出，让整棵树认为车不动。**最终修法是把 `sentry_robot_sim.xacro` 里的 `dummy_joint` 和孤立的 `<link name="dummy"/>` 一起删掉**，详见「三个根因」。另注意不要挂 `base_link_fake → livox_frame`（会再造一个双父节点）
 - **运行时改 `update_min_d` 会引爆粒子云**：动态参数回调会调用 `reinit_laser`（重建激光订阅器与索引，但不重置 `pf_odom_pose_`），下一帧算出异常位移，粒子被运动模型推飞（实测爆到 x = -71 m，再爆到 x = 954 m、方差 9.8e5）。要改必须写 YAML 后重启，不能在运行时 `ros2 param set`
 - **`max_beams` 设得太小会让滤波器"失明"**：`/scan` 有效率只有 30.8%，等间隔抽样后每帧实际只有二十几条约束，粒子权重拉不开、σ 不下降，表现为"怎么走都收不动"。这是本次调试中最关键的一处，详见"关键发现一"
+- **三条"看着像没数据、其实是工具问题"的假阴性**，本次全部误判过一遍：
+  - `ros2 topic hz /clock|/scan` 在新开终端里统计不出频率、返回 `Terminated`，**不代表话题没数据**；用 `ros2 topic echo --once` 立刻能拿到
+  - `ros2 topic echo /map --once` 无论加不加 `--qos-durability transient_local` 都可能收不到（QoS 不匹配静默丢弃）；判断地图有没有发布应看 `ros2 topic info /map` 的 `Publisher count`
+  - `ros2 run tf2_ros tf2_echo map base_link` 默认用**系统时钟**查仿真时间戳，永远输出空或 `Invalid frame ID "map"`；必须加 `--ros-args -p use_sim_time:=true`。判断 TF 健康更稳的办法是自己订阅 `/tf` + `/tf_static` 统计边、根节点和多父节点
+- **`ros2 param set` 对未就绪的节点会无限等待，不超时也不报错**：`velocity_smoother` 的参数服务实测要 75 s 才响应，脚本里连发几条 param set 会看起来像卡死。调参和跑导航要分开执行
+- **Wayland 会话下虚拟机内抓屏全部失效**：`x11grab` 全黑、GNOME `Screencast` 产物 0.015 s、`Screenshot` 返回 `AccessDenied`。改在宿主侧录窗口，详见「避障录屏」
 
 ## 代码结构
 
@@ -403,7 +518,8 @@ g++ -std=c++17 -O2 -Iinclude src/astar_planner.cpp tools/sweep.cpp -o /tmp/sweep
 task4/
 ├── README.md
 ├── tools/
-│   └── pcd2pgm.py            # 点云转栅格地图
+│   ├── pcd2pgm.py            # 点云转栅格地图
+│   └── nav_roundtrip.py      # Nav2 往返避障演示（供录屏）
 ├── map/
 │   ├── rmul_map.pgm          # 栅格地图
 │   └── rmul_map.yaml         # map_server 配置
@@ -411,7 +527,8 @@ task4/
 │   ├── mapping_rviz.png      # 建图过程截图
 │   ├── map_pgm.png           # 转换后的地图
 │   ├── astar_case_a.png      # 启发式对比：长对角
-│   └── astar_case_b.png      # 启发式对比：曼哈顿次优
+│   ├── astar_case_b.png      # 启发式对比：曼哈顿次优
+│   └── nav2_avoid.gif        # Nav2 指点导航避障录屏（30 s）
 └── src/
     └── astar_planner/        # 第 6 周 A* 功能包
         ├── CMakeLists.txt
