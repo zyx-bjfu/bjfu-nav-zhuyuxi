@@ -87,12 +87,20 @@ bool loadPgm(const std::string & pgm_path, GridMap & map, std::string & error)
   map.height = height;
   map.occupancy.assign(count, 1);
 
-  for (size_t i = 0; i < count; ++i) {
-    const unsigned char value = pixels[i];
-    // nav2 map_server convention (negate = 0):
-    //   254 -> free, 0 -> occupied, 205 -> unknown.
-    // Unknown cells are treated as obstacles so the planner never cuts through them.
-    map.occupancy[i] = (value >= 250) ? 0 : 1;
+  // PGM stores rows top-down (row 0 is the largest y), while GridMap indexes
+  // cells bottom-up (cy = 0 is the smallest y, matching worldToCell / the YAML
+  // origin). The rows must therefore be flipped while copying, otherwise the
+  // planner works on a vertically mirrored map.
+  // nav2 map_server convention (negate = 0):
+  //   254 -> free, 0 -> occupied, 205 -> unknown.
+  // Unknown cells are treated as obstacles so the planner never cuts through them.
+  for (int cy = 0; cy < height; ++cy) {
+    const size_t src_row = static_cast<size_t>(height - 1 - cy) * static_cast<size_t>(width);
+    const size_t dst_row = static_cast<size_t>(cy) * static_cast<size_t>(width);
+    for (int cx = 0; cx < width; ++cx) {
+      const unsigned char value = pixels[src_row + static_cast<size_t>(cx)];
+      map.occupancy[dst_row + static_cast<size_t>(cx)] = (value >= 250) ? 0 : 1;
+    }
   }
 
   return true;
