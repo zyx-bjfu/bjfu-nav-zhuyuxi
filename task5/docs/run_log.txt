@@ -1,0 +1,111 @@
+节点面板已导出: /home/zyx/bjfu-nav-zhuyuxi/task5/bt_xml/sentry_nodes.xml
+已加载行为树: /home/zyx/bjfu-nav-zhuyuxi/task5/bt_xml/sentry_tree.xml
+
+可用命令（输入后回车，随时可打断当前动作）:
+  start        开赛
+  stop         停赛
+  hp <数字>    改血量，例如 hp 60
+  ammo <数字>  改弹量，例如 ammo 0
+  status       打印当前黑板
+  q            退出
+
+== 黑板: game_started = true
+>>> [PatrolCenter] 开始：弹量充足，巡逻中心
+---- tick 1 树状态: RUNNING
+    [PatrolCenter] 巡逻中 1
+    [PatrolCenter] 巡逻中 2
+    [PatrolCenter] 巡逻中 3
+    [PatrolCenter] 巡逻中 4
+    [PatrolCenter] 巡逻中 5
+    [PatrolCenter] 巡逻中 6
+    [PatrolCenter] 巡逻中 7
+    [PatrolCenter] 巡逻中 8
+    [PatrolCenter] 巡逻中 9
+    [PatrolCenter] 巡逻中 10
+    [PatrolCenter] 巡逻中 11
+    [PatrolCenter] 巡逻中 12
+    [PatrolCenter] 巡逻中 13
+    [PatrolCenter] 巡逻中 14
+    [PatrolCenter] 巡逻中 15
+    [PatrolCenter] 巡逻中 16
+    [PatrolCenter] 巡逻中 17
+    [PatrolCenter] 巡逻中 18
+    [PatrolCenter] 巡逻中 19
+    [PatrolCenter] 巡逻中 20
+    [PatrolCenter] 巡逻中 21
+    [PatrolCenter] 巡逻中 22
+    [PatrolCenter] 巡逻中 23
+    [PatrolCenter] 巡逻中 24
+== 黑板: hp = 60
+>>> [GoToSupply] 开始：血量低，中断当前动作去补给
+!!! [PatrolCenter] 被打断，停止巡逻（这一步就是“挨打能及时跑”）
+    [GoToSupply] 前往补给区 1/5
+    [GoToSupply] 前往补给区 2/5
+    [GoToSupply] 前往补给区 3/5
+    [GoToSupply] 前往补给区 4/5
+    [GoToSupply] 前往补给区 5/5
+<<< [GoToSupply] 完成：已抵达补给区
+---- tick 31 树状态: SUCCESS
+>>> [GoToSupply] 开始：血量低，中断当前动作去补给
+---- tick 32 树状态: RUNNING
+    [GoToSupply] 前往补给区 1/5
+    [GoToSupply] 前往补给区 2/5
+    [GoToSupply] 前往补给区 3/5
+    [GoToSupply] 前往补给区 4/5
+    [GoToSupply] 前往补给区 5/5
+<<< [GoToSupply] 完成：已抵达补给区
+---- tick 37 树状态: SUCCESS
+>>> [GoToSupply] 开始：血量低，中断当前动作去补给
+---- tick 38 树状态: RUNNING
+    [GoToSupply] 前往补给区 1/5
+    [GoToSupply] 前往补给区 2/5
+== 黑板: hp = 400
+!!! [GoToSupply] 被打断，放弃前往补给区
+>>> [PatrolCenter] 开始：弹量充足，巡逻中心
+    [PatrolCenter] 巡逻中 1
+    [PatrolCenter] 巡逻中 2
+    [PatrolCenter] 巡逻中 3
+    [PatrolCenter] 巡逻中 4
+    [PatrolCenter] 巡逻中 5
+    [PatrolCenter] 巡逻中 6
+    [PatrolCenter] 巡逻中 7
+    [PatrolCenter] 巡逻中 8
+    [PatrolCenter] 巡逻中 9
+    [PatrolCenter] 巡逻中 10
+    [PatrolCenter] 巡逻中 11
+    [PatrolCenter] 巡逻中 12
+    [PatrolCenter] 巡逻中 13
+    [PatrolCenter] 巡逻中 14
+== 黑板: ammo = 0
+!!! [PatrolCenter] 被打断，停止巡逻（这一步就是“挨打能及时跑”）
+>>> [DefendBase] 开始：无弹，退回基地防守
+    [DefendBase] 守基地 1
+    [DefendBase] 守基地 2
+    [DefendBase] 守基地 3
+    [DefendBase] 守基地 4
+    [DefendBase] 守基地 5
+    [DefendBase] 守基地 6
+    [DefendBase] 守基地 7
+    [DefendBase] 守基地 8
+    [DefendBase] 守基地 9
+    [DefendBase] 守基地 10
+    [DefendBase] 守基地 11
+    [DefendBase] 守基地 12
+    [DefendBase] 守基地 13
+    [DefendBase] 守基地 14
+== 黑板: ammo = 50
+>>> [PatrolCenter] 开始：弹量充足，巡逻中心
+!!! [DefendBase] 被打断，离开基地
+    [PatrolCenter] 巡逻中 1
+    [PatrolCenter] 巡逻中 2
+    [PatrolCenter] 巡逻中 3
+    [PatrolCenter] 巡逻中 4
+    [PatrolCenter] 巡逻中 5
+    [PatrolCenter] 巡逻中 6
+    [PatrolCenter] 巡逻中 7
+    [PatrolCenter] 巡逻中 8
+    [PatrolCenter] 巡逻中 9
+== game_started=1 hp=400 ammo=50
+    [PatrolCenter] 巡逻中 10
+!!! [PatrolCenter] 被打断，停止巡逻（这一步就是“挨打能及时跑”）
+退出。

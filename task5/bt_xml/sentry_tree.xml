@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root BTCPP_format="4" main_tree_to_execute="SentryMain">
+  <BehaviorTree ID="SentryMain">
+    <ReactiveSequence>
+      <IsGameStarted game_started="{game_started}"/>
+      <ReactiveFallback>
+        <ReactiveSequence>
+          <IsHpLow hp="{hp}" hp_threshold="100"/>
+          <GoToSupply ticks="5"/>
+        </ReactiveSequence>
+        <ReactiveFallback>
+          <ReactiveSequence>
+            <HasEnoughAmmo ammo="{ammo}" ammo_threshold="10"/>
+            <PatrolCenter/>
+          </ReactiveSequence>
+          <DefendBase/>
+        </ReactiveFallback>
+      </ReactiveFallback>
+    </ReactiveSequence>
+  </BehaviorTree>
+</root>

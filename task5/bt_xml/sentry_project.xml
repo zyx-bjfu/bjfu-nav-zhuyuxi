@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root BTCPP_format="4" main_tree_to_execute="SentryMain">
+    <TreeNodesModel>
+        <Action ID="DefendBase"/>
+        <Action ID="GoToSupply">
+            <input_port name="ticks" type="int" default="5">模拟走到补给区需要的 tick 数</input_port>
+        </Action>
+        <Condition ID="HasEnoughAmmo">
+            <input_port name="ammo_threshold" type="int" default="10">低于该弹量视为无弹</input_port>
+            <input_port name="ammo" type="int">当前弹量</input_port>
+        </Condition>
+        <Condition ID="IsGameStarted">
+            <input_port name="game_started" type="bool">裁判系统给出的开赛标志</input_port>
+        </Condition>
+        <Condition ID="IsHpLow">
+            <input_port name="hp_threshold" type="int" default="100">低于该血量视为危险</input_port>
+            <input_port name="hp" type="int">当前血量</input_port>
+        </Condition>
+        <Action ID="PatrolCenter"/>
+    </TreeNodesModel>
+  <BehaviorTree ID="SentryMain">
+    <ReactiveSequence>
+      <IsGameStarted game_started="{game_started}"/>
+      <ReactiveFallback>
+        <ReactiveSequence>
+          <IsHpLow hp="{hp}" hp_threshold="100"/>
+          <GoToSupply ticks="5"/>
+        </ReactiveSequence>
+        <ReactiveFallback>
+          <ReactiveSequence>
+            <HasEnoughAmmo ammo="{ammo}" ammo_threshold="10"/>
+            <PatrolCenter/>
+          </ReactiveSequence>
+          <DefendBase/>
+        </ReactiveFallback>
+      </ReactiveFallback>
+    </ReactiveSequence>
+  </BehaviorTree>
+</root>
